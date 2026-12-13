@@ -32,44 +32,39 @@ jobs:
           APP=build/Build/Products/Release-iphonesimulator/Intake.app
           BUNDLE=com.lixing.compileerrorsintake
           mkdir -p shots
-          shoot () {
-            local name="$1"; local screen="$2"; local out="$3"
-            xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
-            xcrun simctl launch "$UDID" "$BUNDLE" "--screen=$screen" >/dev/null
-            sleep 3
-            xcrun simctl io "$UDID" screenshot "shots/$out"
-            echo "captured $out"
-          }
+
           boot () {
-            local devname="$1"
-            UDID=$(xcrun simctl list devices available -j | python3 -c "
-import json,sys
-d=json.load(sys.stdin)['devices']
-for runtime, devs in sorted(d.items(), reverse=True):
-    for x in devs:
-        if x['name']=='$devname' and x.get('isAvailable'):
-            print(x['udid']); raise SystemExit
-")
-            test -n "$UDID" || { echo "::error::no simulator named $devname"; exit 1; }
-            xcrun simctl boot "$UDID" || true
+            DEVNAME="$1"
+            UDID=$(xcrun simctl list devices available -j \
+              | jq -r --arg n "$DEVNAME" '.devices | to_entries[] | .value[] | select(.name==$n and .isAvailable) | .udid' \
+              | head -1)
+            test -n "$UDID" || { echo "::error::no simulator named $DEVNAME"; exit 1; }
+            xcrun simctl boot "$UDID" 2>/dev/null || true
             xcrun simctl bootstatus "$UDID" -b >/dev/null
             xcrun simctl install "$UDID" "$APP"
-            echo "device $devname -> $UDID"
+            echo "device $DEVNAME -> $UDID"
           }
+
+          shoot () {
+            SCREEN="$1"
+            OUT="$2"
+            xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
+            xcrun simctl launch "$UDID" "$BUNDLE" "--screen=$SCREEN" >/dev/null
+            sleep 3
+            xcrun simctl io "$UDID" screenshot "shots/$OUT"
+            echo "captured $OUT"
+          }
+
           boot "iPhone 16 Pro Max"
-          shoot "iPhone 16 Pro Max" home iphone-home.png
-          shoot "iPhone 16 Pro Max" play iphone-play.png
+          shoot home iphone-home.png
+          shoot play iphone-play.png
           boot "iPad Pro 13-inch (M4)"
-          shoot "iPad Pro 13-inch (M4)" home ipad-home.png
-          shoot "iPad Pro 13-inch (M4)" play ipad-play.png
-          ls -lh shots
-          python3 -c "
-import glob
-from struct import unpack
-for p in sorted(glob.glob('shots/*.png')):
-    with open(p,'rb') as f: head=f.read(32)
-    w,h=unpack('>II', head[16:24]); print(p, w, h)
-"
+          shoot home ipad-home.png
+          shoot play ipad-play.png
+
+          for f in shots/*.png; do
+            echo "$f $(sips -g pixelWidth -g pixelHeight "$f" | tr -d '\n')"
+          done
 
       - name: Keep screenshots
         uses: actions/upload-artifact@v4
