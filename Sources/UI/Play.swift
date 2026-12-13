@@ -12,6 +12,7 @@ struct PlayView: View {
     var isDaily: Bool = false
     var dayKey: String? = nil
     var preview: Bool = false
+    var previewVerdict: Bool = false
     var onExit: (() -> Void)? = nil
 
     @State private var tray: [Item]
@@ -25,13 +26,20 @@ struct PlayView: View {
     @State private var settled = false
 
     init(batch: Batch, isDaily: Bool = false, dayKey: String? = nil,
-         preview: Bool = false, onExit: (() -> Void)? = nil) {
+         preview: Bool = false, previewVerdict: Bool = false,
+         onExit: (() -> Void)? = nil) {
         self.batch = batch
         self.isDaily = isDaily
         self.dayKey = dayKey
         self.preview = preview
+        self.previewVerdict = previewVerdict
         self.onExit = onExit
-        _tray = State(initialValue: batch.items)
+        _tray = State(initialValue: previewVerdict ? [] : batch.items)
+        _placed = State(initialValue: previewVerdict
+                        ? Dictionary(uniqueKeysWithValues: batch.bays.map { ($0.id, $0.required) })
+                        : [:])
+        _score = State(initialValue: previewVerdict ? batch.total : 0)
+        _finished = State(initialValue: previewVerdict)
     }
 
     private var filed: Int {

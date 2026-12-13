@@ -45,7 +45,7 @@ struct PreviewRoute: View {
         case "play":
             PlayView(batch: IntakeGenerator.batch(index: 8, seed: 1), preview: true)
         case "verdict":
-            PlayView(batch: IntakeGenerator.batch(index: 20, seed: 1), preview: true)
+            PlayView(batch: IntakeGenerator.batch(index: 20, seed: 1), preview: true, previewVerdict: true)
         default:
             HomeView()
         }
