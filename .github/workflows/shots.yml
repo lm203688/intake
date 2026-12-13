@@ -1,0 +1,79 @@
+name: Shots
+
+on:
+  workflow_dispatch:
+
+jobs:
+  shots:
+    name: Simulator screenshots
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Build for simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project Intake.xcodeproj -scheme Intake -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > sim.log 2>&1 \
+            || (grep -n "error:" sim.log | head -30; tail -20 sim.log; exit 1)
+          ls -d build/Build/Products/Release-iphonesimulator/Intake.app
+
+      - name: Capture iPhone and iPad screens
+        run: |
+          set -euo pipefail
+          APP=build/Build/Products/Release-iphonesimulator/Intake.app
+          BUNDLE=com.lixing.compileerrorsintake
+          mkdir -p shots
+          shoot () {
+            local name="$1"; local screen="$2"; local out="$3"
+            xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
+            xcrun simctl launch "$UDID" "$BUNDLE" "--screen=$screen" >/dev/null
+            sleep 3
+            xcrun simctl io "$UDID" screenshot "shots/$out"
+            echo "captured $out"
+          }
+          boot () {
+            local devname="$1"
+            UDID=$(xcrun simctl list devices available -j | python3 -c "
+import json,sys
+d=json.load(sys.stdin)['devices']
+for runtime, devs in sorted(d.items(), reverse=True):
+    for x in devs:
+        if x['name']=='$devname' and x.get('isAvailable'):
+            print(x['udid']); raise SystemExit
+")
+            test -n "$UDID" || { echo "::error::no simulator named $devname"; exit 1; }
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" -b >/dev/null
+            xcrun simctl install "$UDID" "$APP"
+            echo "device $devname -> $UDID"
+          }
+          boot "iPhone 16 Pro Max"
+          shoot "iPhone 16 Pro Max" home iphone-home.png
+          shoot "iPhone 16 Pro Max" play iphone-play.png
+          boot "iPad Pro 13-inch (M4)"
+          shoot "iPad Pro 13-inch (M4)" home ipad-home.png
+          shoot "iPad Pro 13-inch (M4)" play ipad-play.png
+          ls -lh shots
+          python3 -c "
+import glob
+from struct import unpack
+for p in sorted(glob.glob('shots/*.png')):
+    with open(p,'rb') as f: head=f.read(32)
+    w,h=unpack('>II', head[16:24]); print(p, w, h)
+"
+
+      - name: Keep screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: shots
+          retention-days: 14
